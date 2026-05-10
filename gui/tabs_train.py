@@ -33,6 +33,31 @@ class TrainTab(ttk.Frame):
         self.progress = ttk.Progressbar(self, length=520, mode="determinate", maximum=100, value=0)
         self.progress.pack(pady=8)
 
+        self._last_fid = None
+        self._best_fid = None
+        stat = ttk.Frame(self)
+        stat.pack(fill="x", padx=12, pady=(0, 6))
+        self._fid_status = ttk.Label(
+            stat,
+            text=(
+                "Эпоха: —  |  Loss (G): —  |  FID за эпоху: —  |  "
+                "Последний FID: —  |  Лучший FID: —\n"
+                "(FID на валидации считается каждые 5 эпох)"
+            ),
+            anchor="center",
+            justify="center",
+            wraplength=1040,
+        )
+        self._fid_status.pack(fill="x")
+
+        def _sync_fid_wrap(_event=None):
+            w = stat.winfo_width()
+            if w > 1:
+                self._fid_status.configure(wraplength=max(160, w - 8))
+
+        stat.bind("<Configure>", _sync_fid_wrap)
+        self.after_idle(_sync_fid_wrap)
+
         paned = ttk.PanedWindow(self, orient=tk.VERTICAL)
         paned.pack(expand=True, fill="both", padx=8, pady=4)
 
@@ -44,7 +69,10 @@ class TrainTab(ttk.Frame):
 
         plot_frame = ttk.Frame(paned)
         paned.add(plot_frame, weight=2)
-        ttk.Label(plot_frame, text="Графики обучения (обновляются после эпохи / по завершении)").pack(anchor="w")
+        ttk.Label(
+            plot_frame,
+            text="Графики обучения (обновляются после каждой эпохи; FID — по точкам валидации)",
+        ).pack(anchor="w")
 
         self._figure = Figure(figsize=(6.5, 5.0), dpi=100)
         self._figure.subplots_adjust(left=0.1, right=0.95, top=0.92, bottom=0.1, hspace=0.35)
@@ -101,7 +129,18 @@ class TrainTab(ttk.Frame):
             "step_callback": self._step_callback,
             "stop_event": self._stop_event,
             "training_init_callback": self._training_init_callback,
+            "epoch_end_callback": self._epoch_end_callback,
         }
+
+        self._last_fid = None
+        self._best_fid = None
+        self._fid_status.config(
+            text=(
+                "Эпоха: —  |  Loss (G): —  |  FID за эпоху: —  |  "
+                "Последний FID: —  |  Лучший FID: —\n"
+                "(FID на валидации считается каждые 5 эпох)"
+            ),
+        )
 
         self.btn_start.config(state="disabled")
         self.btn_stop.config(state="normal")
@@ -181,10 +220,32 @@ class TrainTab(ttk.Frame):
 
     def _training_callback(self, epoch, total_epochs, loss, fid):
         def update():
-            fid_text = f"{fid:.2f}" if fid is not None else "N/A"
-            self._log(f"Эпоха {epoch}/{total_epochs} | Loss: {loss:.4f} | FID: {fid_text}\n")
+            if fid is not None:
+                self._last_fid = float(fid)
+                if self._best_fid is None or self._last_fid < self._best_fid:
+                    self._best_fid = self._last_fid
+            fid_epoch_txt = f"{fid:.2f}" if fid is not None else "—"
+            last_txt = f"{self._last_fid:.2f}" if self._last_fid is not None else "—"
+            best_txt = f"{self._best_fid:.2f}" if self._best_fid is not None else "—"
+            self._fid_status.config(
+                text=(
+                    f"Эпоха {epoch}/{total_epochs}  |  Loss (G): {loss:.4f}  |  "
+                    f"FID за эпоху: {fid_epoch_txt}  |  Последний FID: {last_txt}  |  Лучший FID: {best_txt}\n"
+                    f"(FID на валидации считается каждые 5 эпох)"
+                ),
+            )
+            fid_log = f"{fid:.2f}" if fid is not None else "— (не эта эпоха)"
+            self._log(f"Эпоха {epoch}/{total_epochs} | Loss: {loss:.4f} | FID: {fid_log}\n")
 
         self.after(0, update)
+
+    def _epoch_end_callback(self, snap):
+        """Обновление графиков в главном потоке после каждой эпохи."""
+
+        def go():
+            self._embed_plots(snap)
+
+        self.after(0, go)
 
     def _save_plots(self, history):
         loss_ep = history.get("loss") or []

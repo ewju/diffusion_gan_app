@@ -9,7 +9,7 @@ from gui.tabs_train import TrainTab
 def run_app():
     root = tk.Tk()
     root.title("Underwater Diffusion-GAN")
-    root.geometry("1200x800")
+    root.geometry("1200x1100")
 
     notebook = ttk.Notebook(root)
     notebook.pack(expand=True, fill="both")

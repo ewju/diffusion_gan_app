@@ -369,6 +369,17 @@ def train_model(config):
         if callback is not None:
             callback(epoch, epochs, avg_g_loss, fid_epoch)
 
+        epoch_end_cb = config.get("epoch_end_callback")
+        if epoch_end_cb is not None:
+            epoch_end_cb(
+                {
+                    "loss": list(history["loss"]),
+                    "fid": list(history["fid"]),
+                    "iter_loss": history["iter_loss"],
+                    "iter_d_loss": history["iter_d_loss"],
+                }
+            )
+
         scheduler_g.step()
         scheduler_d.step()
 
